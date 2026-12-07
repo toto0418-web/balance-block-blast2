@@ -1,0 +1,1715 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>균형 블록 블라스트 - Balance Block Blast</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;800;900&family=Outfit:wght@600;800;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        body {
+            font-family: 'Outfit', 'Noto Sans KR', sans-serif;
+            background: radial-gradient(circle at 50% 20%, #1e293b 0%, #0f172a 65%, #020617 100%);
+            color: #f8fafc;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 캔버스 반응형 스타일 */
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+
+        /* UI 글래스모피즘 패널 */
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.15);
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+        }
+
+        /* 경고 상태 테두리 펄스 애니메이션 */
+        @keyframes dangerPulse {
+            0%, 100% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+            50% { box-shadow: inset 0 0 40px 10px rgba(239, 68, 68, 0.45); }
+        }
+
+        .danger-vignette {
+            animation: dangerPulse 0.6s infinite ease-in-out;
+            pointer-events: none;
+        }
+
+        /* 모달 페이드인 */
+        @keyframes modalPop {
+            0% { opacity: 0; transform: scale(0.9) translateY(15px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .modal-animate {
+            animation: modalPop 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="relative">
+
+    <!-- 위험 상태 화면 테두리 비네트 효과 -->
+    <div id="dangerOverlay" class="fixed inset-0 z-20 hidden danger-vignette"></div>
+
+    <!-- 상단 헤더 & 균형 계기판 영역 -->
+    <header class="w-full max-w-lg mx-auto px-3 pt-2.5 pb-1 z-10 flex flex-col gap-2 shrink-0">
+        <!-- 점수 및 컨트롤 바 -->
+        <div class="flex items-center justify-between gap-2">
+            <!-- 현재 점수 & 최고 점수 -->
+            <div class="flex items-center gap-2.5">
+                <div class="glass-panel rounded-xl px-3.5 py-1.5 flex flex-col">
+                    <span class="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">SCORE</span>
+                    <span id="scoreDisplay" class="text-xl sm:text-2xl font-black text-white leading-tight">0</span>
+                </div>
+                <div class="glass-panel rounded-xl px-3 py-1.5 flex flex-col">
+                    <span class="text-[10px] font-semibold tracking-wider text-amber-400/80 uppercase flex items-center gap-1">
+                        <svg class="w-3 h-3 text-amber-400" fill="currentColor" viewBox="0 0 20 20"><path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/></svg>
+                        BEST
+                    </span>
+                    <span id="bestScoreDisplay" class="text-base sm:text-lg font-extrabold text-amber-300 leading-tight">0</span>
+                </div>
+            </div>
+
+            <!-- 블록 재질 범례 + 사운드 / 리셋 버튼 -->
+            <div class="flex items-center gap-1.5">
+                <!-- 무게 범례 (작은 배지) -->
+                <div class="hidden xs:flex sm:flex items-center gap-1 glass-panel rounded-xl px-2.5 py-1.5 text-[11px] font-bold">
+                    <span class="px-1.5 py-0.5 rounded bg-amber-600/30 border border-amber-500/50 text-amber-200">1kg</span>
+                    <span class="px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/50 text-sky-200">2kg</span>
+                    <span class="px-1.5 py-0.5 rounded bg-rose-600/30 border border-rose-500/50 text-rose-200">4kg</span>
+                </div>
+
+                <!-- 도움말 버튼 -->
+                <button id="helpBtn" title="게임 방법" class="glass-panel hover:bg-slate-700/80 active:scale-95 transition p-2.5 rounded-xl text-slate-300 hover:text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                </button>
+
+                <!-- 사운드 토글 버튼 -->
+                <button id="soundBtn" title="효과음 켜기/끄기" class="glass-panel hover:bg-slate-700/80 active:scale-95 transition p-2.5 rounded-xl text-slate-300 hover:text-white">
+                    <svg id="soundOnIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                    </svg>
+                    <svg id="soundOffIcon" class="w-5 h-5 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+                    </svg>
+                </button>
+
+                <!-- 빠른 재시작 버튼 -->
+                <button id="quickRestartBtn" title="다시 시작" class="glass-panel hover:bg-slate-700/80 active:scale-95 transition p-2.5 rounded-xl text-slate-300 hover:text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 실시간 시소 기울기 & 좌우 토크 게이지 바 -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between text-xs font-bold">
+                <div class="flex items-center gap-1.5 text-cyan-300">
+                    <span>◀ 좌측 토크</span>
+                    <span id="leftTorqueVal" class="font-mono text-white bg-slate-800/90 px-1.5 py-0.5 rounded">0</span>
+                </div>
+
+                <!-- 중앙 각도 표시 -->
+                <div class="flex items-center gap-1.5">
+                    <span id="angleBadge" class="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 transition-colors">
+                        0.0°
+                    </span>
+                </div>
+
+                <div class="flex items-center gap-1.5 text-amber-300">
+                    <span id="rightTorqueVal" class="font-mono text-white bg-slate-800/90 px-1.5 py-0.5 rounded">0</span>
+                    <span>우측 토크 ▶</span>
+                </div>
+            </div>
+
+            <!-- 기울기 시각적 게이지 트랙 (-25도 ~ +25도) -->
+            <div class="relative w-full h-3.5 bg-slate-900/90 rounded-full overflow-hidden border border-slate-700/80 flex items-center">
+                <!-- 위험 구역 표시 (좌우 끝 20%) -->
+                <div class="absolute left-0 top-0 bottom-0 w-[18%] bg-rose-500/25 border-r border-rose-500/40"></div>
+                <div class="absolute right-0 top-0 bottom-0 w-[18%] bg-rose-500/25 border-l border-rose-500/40"></div>
+
+                <!-- 중앙 눈금 -->
+                <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-slate-400/70 -translate-x-1/2 z-10"></div>
+
+                <!-- 예상 기울기 미리보기 바 (드래그 중 표시) -->
+                <div id="previewTiltBar" class="absolute top-0.5 bottom-0.5 bg-white/30 rounded-full transition-all duration-75 hidden" style="left: 50%; width: 0%;"></div>
+
+                <!-- 현재 기울기 인디케이터 바 -->
+                <div id="currentTiltBar" class="absolute top-0.5 bottom-0.5 bg-emerald-400 rounded-full transition-colors duration-150" style="left: 50%; width: 0%;"></div>
+
+                <!-- 현재 각도 바늘(포인터) -->
+                <div id="tiltNeedle" class="absolute top-0 bottom-0 w-1.5 bg-white rounded-full shadow-[0_0_8px_#fff] -translate-x-1/2 z-20" style="left: 50%;"></div>
+            </div>
+
+            <!-- 모바일용 컴팩트 무게 범례 & 경고 메시지 -->
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+                <div class="flex items-center gap-2">
+                    <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>나무 1kg</span>
+                    <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>강철 2kg</span>
+                    <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>중금속 4kg</span>
+                </div>
+                <span id="statusHintText" class="font-semibold text-slate-300">한계 각도: ±25°</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 게임 캔버스 영역 (시소 보드 + 하단 후보 블록 트레이 통합 렌더링) -->
+    <main class="relative flex-1 w-full max-w-lg mx-auto overflow-hidden">
+        <canvas id="gameCanvas"></canvas>
+    </main>
+
+    <!-- 게임 방법 안내 모달 -->
+    <div id="helpModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel bg-slate-900/95 max-w-md w-full rounded-3xl p-6 border border-slate-700 modal-animate flex flex-col gap-4">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xl font-black text-white flex items-center gap-2">
+                    <span class="text-2xl">⚖️</span> 균형 블록 블라스트 규칙
+                </h2>
+                <button id="closeHelpBtn" class="p-1.5 rounded-xl bg-slate-800 text-slate-400 hover:text-white">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <div class="space-y-3 text-sm text-slate-300 leading-relaxed">
+                <div class="bg-slate-800/70 p-3 rounded-2xl border border-slate-700/70">
+                    <p class="font-bold text-white mb-1">1. 시소 보드 위에 블록 배치</p>
+                    <p>하단의 3개 블록을 8×8 시소 격자판 위로 드래그하여 놓으세요. 가로 또는 세로 8칸을 꽉 채우면 줄이 폭발하며 점수를 얻습니다.</p>
+                </div>
+
+                <div class="bg-slate-800/70 p-3 rounded-2xl border border-slate-700/70">
+                    <p class="font-bold text-white mb-1">2. 재질별 무게와 지렛대 원리 (토크)</p>
+                    <ul class="space-y-1 mt-1 text-xs">
+                        <li>🪵 <strong class="text-amber-300">나무 블록 (1kg/칸)</strong>: 가벼워서 바깥쪽에 두어도 안정적입니다.</li>
+                        <li>🔷 <strong class="text-sky-300">합금 블록 (2kg/칸)</strong>: 표준 무게의 균형 블록입니다.</li>
+                        <li>🧱 <strong class="text-rose-400">중금속 블록 (4kg/칸)</strong>: 매우 무겁습니다! 중앙에 두거나 반대편 무게를 맞추세요.</li>
+                    </ul>
+                    <p class="text-xs text-slate-400 mt-1.5">* 중앙 축에서 멀리 놓을수록(지렛대 거리) 보드가 더 크게 기웁니다!</p>
+                </div>
+
+                <div class="bg-rose-950/40 p-3 rounded-2xl border border-rose-500/30">
+                    <p class="font-bold text-rose-300 mb-1">3. 붕괴 한계 (±25°)</p>
+                    <p class="text-xs text-rose-200/90">기울기가 <strong>±25°</strong>를 넘어가면 <strong>2.0초 카운트다운</strong>이 시작됩니다. 시간 내에 반대쪽에 블록을 놓거나 줄을 지워 수평을 되찾지 못하면 시소가 뒤집어져 모든 블록이 쏟아집니다!</p>
+                </div>
+            </div>
+
+            <button id="startFromHelpBtn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-black text-base shadow-lg shadow-sky-500/25 active:scale-98 transition">
+                게임 계속하기
+            </button>
+        </div>
+    </div>
+
+    <!-- 게임 오버 모달 -->
+    <div id="gameOverModal" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel bg-slate-900/95 max-w-sm w-full rounded-3xl p-6 border border-slate-700 modal-animate text-center flex flex-col items-center gap-4">
+            <div id="gameOverIcon" class="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-4xl shadow-inner">
+                💥
+            </div>
+
+            <div>
+                <h2 id="gameOverTitle" class="text-2xl font-black text-white tracking-tight">균형 붕괴!</h2>
+                <p id="gameOverReason" class="text-sm text-slate-400 mt-1">시소가 한계 각도를 넘어 블록이 모두 쏟아졌습니다.</p>
+            </div>
+
+            <div class="w-full grid grid-cols-2 gap-3 my-1">
+                <div class="bg-slate-800/80 rounded-2xl p-3 border border-slate-700/60">
+                    <span class="text-[11px] font-bold text-slate-400 uppercase">최종 점수</span>
+                    <div id="finalScoreText" class="text-2xl font-black text-white mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-800/80 rounded-2xl p-3 border border-amber-500/30">
+                    <span class="text-[11px] font-bold text-amber-400 uppercase">최고 기록</span>
+                    <div id="finalBestText" class="text-2xl font-black text-amber-300 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <div id="newRecordBadge" class="hidden px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs font-extrabold">
+                🎉 새로운 최고 기록 달성!
+            </div>
+
+            <button id="restartBtn" class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-black text-lg shadow-lg shadow-emerald-500/25 active:scale-95 transition flex items-center justify-center gap-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                다시 도전하기
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * 균형 블록 블라스트 (Balance Block Blast) - 단일 파일 완전판
+         * - 8x8 물리 시소 보드 + 토크 기반 실시간 기울기 물리 시뮬레이션
+         * - 재질별 무게 시스템 (1kg 나무 / 2kg 강철 / 4kg 중금속)
+         * - 한계 각도(±25°) 초과 시 2초 경고 카운트다운 및 물리 붕괴(슬라이딩 낙하) 연출
+         * - Web Audio API 기반 절차적 사운드 이펙트 (배치, 줄 파괴 콤보, 경고 비프, 붕괴음)
+         * ============================================================================
+         */
+
+        // --- 1. 상수 및 게임 설정 ---
+        const GRID_SIZE = 8;
+        const MAX_TILT_DEG = 25.0;          // 한계 기울기 각도 (±25도)
+        const COLLAPSE_GRACE_TIME = 2.0;    // 한계 초과 시 버틸 수 있는 경고 시간 (초)
+        const TORQUE_TO_ANGLE_RATIO = 0.68; // 토크 1단위당 목표 각도 비율 (밸런스 튜닝)
+
+        // 칸 중심의 피벗(열 3과 4 사이, 즉 x = 4.0)으로부터의 수평 레버 암(거리)
+        // 열 0: -3.5, 열 1: -2.5, 열 2: -1.5, 열 3: -0.5 | 피벗 | 열 4: +0.5, 열 5: +1.5, 열 6: +2.5, 열 7: +3.5
+        const COL_LEVER_ARMS = [-3.5, -2.5, -1.5, -0.5, 0.5, 1.5, 2.5, 3.5];
+
+        // 블록 재질 정의 (무게별 시각적 테마 및 색상)
+        const MATERIALS = {
+            WOOD: {
+                id: 'WOOD',
+                name: '나무',
+                weight: 1,
+                baseColor: '#d97706',    // Amber 600
+                lightColor: '#fbbf24',   // Amber 400
+                darkColor: '#92400e',    // Amber 800
+                borderColor: '#fde68a',
+                textColor: '#fffbeb'
+            },
+            STEEL: {
+                id: 'STEEL',
+                name: '합금',
+                weight: 2,
+                baseColor: '#0284c7',    // Sky 600
+                lightColor: '#38bdf8',   // Sky 400
+                darkColor: '#075985',    // Sky 800
+                borderColor: '#bae6fd',
+                textColor: '#f0f9ff'
+            },
+            HEAVY: {
+                id: 'HEAVY',
+                name: '중금속',
+                weight: 4,
+                baseColor: '#e11d48',    // Rose 600
+                lightColor: '#fb7185',   // Rose 400
+                darkColor: '#9f1239',    // Rose 800
+                borderColor: '#fecdd3',
+                textColor: '#fff1f2'
+            }
+        };
+
+        // 폴리오미노 블록 모양 라이브러리 (좌표 배열 [row, col])
+        const BLOCK_SHAPES = [
+            // 1칸
+            [[0, 0]],
+            // 2칸
+            [[0, 0], [0, 1]],
+            [[0, 0], [1, 0]],
+            // 3칸 직선 & L자
+            [[0, 0], [0, 1], [0, 2]],
+            [[0, 0], [1, 0], [2, 0]],
+            [[0, 0], [1, 0], [1, 1]],
+            [[0, 1], [1, 0], [1, 1]],
+            [[0, 0], [0, 1], [1, 0]],
+            [[0, 0], [0, 1], [1, 1]],
+            // 4칸 정사각형, 테트로미노
+            [[0, 0], [0, 1], [1, 0], [1, 1]],
+            [[0, 0], [0, 1], [0, 2], [0, 3]],
+            [[0, 0], [1, 0], [2, 0], [3, 0]],
+            [[0, 0], [1, 0], [2, 0], [2, 1]],
+            [[0, 1], [1, 1], [2, 0], [2, 1]],
+            [[0, 0], [0, 1], [0, 2], [1, 1]],
+            [[0, 1], [1, 0], [1, 1], [1, 2]],
+            [[0, 0], [0, 1], [1, 1], [1, 2]],
+            [[0, 1], [0, 2], [1, 0], [1, 1]],
+            // 5칸 (적당한 빈도로 등장)
+            [[0, 0], [0, 1], [0, 2], [1, 0], [2, 0]],
+            [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2]],
+            [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]],
+            [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]
+        ];
+
+        // --- 2. Web Audio API 사운드 매니저 ---
+        class SoundManager {
+            constructor() {
+                this.ctx = null;
+                this.muted = false;
+                this.lastWarnTime = 0;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            toggleMute() {
+                this.muted = !this.muted;
+                return this.muted;
+            }
+
+            // 블록 집기 효과음
+            playPickup() {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(520, now + 0.07);
+
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            }
+
+            // 블록 배치 효과음 (무게에 따라 묵직함 차이)
+            playPlace(weightPerCell) {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                // 무거울수록 낮은 톤의 타격음
+                const baseFreq = weightPerCell === 4 ? 130 : (weightPerCell === 2 ? 190 : 260);
+                osc.type = weightPerCell === 4 ? 'triangle' : 'sine';
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.45, now + 0.14);
+
+                gain.gain.setValueAtTime(0.28, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.15);
+            }
+
+            // 줄 제거 블라스트 효과음 (콤보 수에 따라 음계 상승)
+            playBlast(linesCount, combo) {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.50, 1318.51]; // C5, E5, G5, C6, E6
+                const pitchMultiplier = 1 + Math.min(combo, 6) * 0.08;
+
+                for (let i = 0; i < Math.min(linesCount + 2, notes.length); i++) {
+                    const startTime = now + i * 0.055;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(notes[i] * pitchMultiplier, startTime);
+                    osc.frequency.exponentialRampToValueAtTime(notes[i] * pitchMultiplier * 1.15, startTime + 0.22);
+
+                    gain.gain.setValueAtTime(0.22, startTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.25);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(startTime);
+                    osc.stop(startTime + 0.25);
+                }
+            }
+
+            // 기울기 한계 초과 경고 비프음
+            playWarning() {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                if (now - this.lastWarnTime < 0.35) return;
+                this.lastWarnTime = now;
+
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(780, now);
+                osc.frequency.setValueAtTime(580, now + 0.08);
+
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.16);
+            }
+
+            // 시소 붕괴 와르르 사운드
+            playCollapse() {
+                if (this.muted) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                // 여러 개의 하강 톤과 노이즈로 붕괴음 합성
+                for (let i = 0; i < 8; i++) {
+                    const t = now + i * 0.06;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sawtooth';
+                    const startF = 240 - i * 18 + Math.random() * 40;
+                    osc.frequency.setValueAtTime(startF, t);
+                    osc.frequency.exponentialRampToValueAtTime(42, t + 0.35);
+
+                    gain.gain.setValueAtTime(0.18, t);
+                    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.36);
+                }
+            }
+        }
+
+        const sound = new SoundManager();
+
+        // --- 3. 게임 상태 관리 ---
+        const state = {
+            grid: Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null)),
+            tray: [null, null, null], // 하단 3개의 후보 블록
+            score: 0,
+            bestScore: parseInt(localStorage.getItem('balance_block_blast_best') || '0', 10),
+            combo: 0,
+
+            // 물리 시소 상태
+            leftTorque: 0,
+            rightTorque: 0,
+            netTorque: 0,
+            currentAngle: 0,      // 현재 보드 기울기 (deg)
+            angularVelocity: 0,   // 각속도 (스프링-댐퍼 물리)
+            targetAngle: 0,       // 목표 기울기 (deg)
+
+            // 위험/붕괴 상태
+            isDanger: false,
+            dangerTimer: 0,       // 한계 초과 누적 시간 (초)
+            isCollapsing: false,  // 시소 뒤집힘 연출 중 여부
+            collapseDir: 1,       // -1: 왼쪽 붕괴, +1: 오른쪽 붕괴
+            fallingTiles: [],     // 붕괴 시 미끄러져 떨어지는 타일 물리 객체
+            isGameOver: false,
+
+            // 드래그 앤 드롭 상태
+            draggingIndex: -1,
+            dragPointerPos: { x: 0, y: 0 },
+            dragOffset: { x: 0, y: 0 },
+            hoverGridPos: null,   // { row, col, valid }
+            previewAngle: null,   // 배치 시 예상 각도
+
+            // 시각 이펙트
+            particles: [],
+            floatingTexts: [],
+            screenShake: 0
+        };
+
+        // --- 4. DOM 요소 참조 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const bestScoreDisplay = document.getElementById('bestScoreDisplay');
+        const leftTorqueVal = document.getElementById('leftTorqueVal');
+        const rightTorqueVal = document.getElementById('rightTorqueVal');
+        const angleBadge = document.getElementById('angleBadge');
+        const currentTiltBar = document.getElementById('currentTiltBar');
+        const previewTiltBar = document.getElementById('previewTiltBar');
+        const tiltNeedle = document.getElementById('tiltNeedle');
+        const statusHintText = document.getElementById('statusHintText');
+        const dangerOverlay = document.getElementById('dangerOverlay');
+
+        const helpModal = document.getElementById('helpModal');
+        const gameOverModal = document.getElementById('gameOverModal');
+
+        // 레이아웃 메트릭 (리사이즈 시 동적 계산)
+        let layout = {
+            width: 0,
+            height: 0,
+            dpr: 1,
+            pivotX: 0,
+            pivotY: 0,
+            boardSize: 0,
+            cellSize: 0,
+            trayY: 0,
+            trayHeight: 0,
+            slotCenters: []
+        };
+
+        // --- 5. 유틸리티 및 블록 생성 로직 ---
+
+        // 새로운 후보 블록 1개 생성
+        function createRandomPiece() {
+            const shape = BLOCK_SHAPES[Math.floor(Math.random() * BLOCK_SHAPES.length)];
+
+            // 재질 가중치 선택 (나무 45%, 합금 38%, 중금속 17%)
+            const rand = Math.random();
+            let material = MATERIALS.WOOD;
+            if (rand > 0.83) {
+                material = MATERIALS.HEAVY;
+            } else if (rand > 0.45) {
+                material = MATERIALS.STEEL;
+            }
+
+            // 바운딩 박스 크기 계산
+            let minR = Infinity, maxR = -Infinity, minC = Infinity, maxC = -Infinity;
+            for (const [r, c] of shape) {
+                if (r < minR) minR = r;
+                if (r > maxR) maxR = r;
+                if (c < minC) minC = c;
+                if (c > maxC) maxC = c;
+            }
+
+            // 좌표를 (0,0) 기준으로 정규화
+            const normalizedCells = shape.map(([r, c]) => [r - minR, c - minC]);
+            const rows = maxR - minR + 1;
+            const cols = maxC - minC + 1;
+            const totalWeight = normalizedCells.length * material.weight;
+
+            return {
+                cells: normalizedCells,
+                rows,
+                cols,
+                material,
+                unitWeight: material.weight,
+                totalWeight
+            };
+        }
+
+        // 하단 트레이 3칸 리필
+        function refillTray() {
+            for (let i = 0; i < 3; i++) {
+                state.tray[i] = createRandomPiece();
+            }
+        }
+
+        // 토크 및 목표 각도 계산 (임의의 그리드 상태에 대해 계산 가능)
+        function calculateTorqueForGrid(gridData) {
+            let leftT = 0;
+            let rightT = 0;
+
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const cell = gridData[r][c];
+                    if (cell) {
+                        const arm = COL_LEVER_ARMS[c];
+                        const torque = cell.weight * Math.abs(arm);
+                        if (arm < 0) {
+                            leftT += torque;
+                        } else {
+                            rightT += torque;
+                        }
+                    }
+                }
+            }
+
+            const net = rightT - leftT; // 양수면 오른쪽이 무거움(+), 음수면 왼쪽이 무거움(-)
+            const angle = net * TORQUE_TO_ANGLE_RATIO;
+            return { leftTorque: leftT, rightTorque: rightT, netTorque: net, targetAngle: angle };
+        }
+
+        // 현재 보드 물리 상태 업데이트
+        function recalculateBoardBalance() {
+            const res = calculateTorqueForGrid(state.grid);
+            state.leftTorque = res.leftTorque;
+            state.rightTorque = res.rightTorque;
+            state.netTorque = res.netTorque;
+            state.targetAngle = res.targetAngle;
+        }
+
+        // 특정 블록을 (startRow, startCol)에 놓을 수 있는지 확인
+        function canPlacePiece(piece, startRow, startCol) {
+            if (!piece) return false;
+            for (const [dr, dc] of piece.cells) {
+                const r = startRow + dr;
+                const c = startCol + dc;
+                if (r < 0 || r >= GRID_SIZE || c < 0 || c >= GRID_SIZE) {
+                    return false;
+                }
+                if (state.grid[r][c] !== null) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // 남은 후보 블록 중 하나라도 보드에 배치 가능한 공간이 있는지 확인
+        function hasAnyValidMove() {
+            const remainingPieces = state.tray.filter(p => p !== null);
+            if (remainingPieces.length === 0) return true;
+
+            for (const piece of remainingPieces) {
+                for (let r = 0; r < GRID_SIZE; r++) {
+                    for (let c = 0; c < GRID_SIZE; c++) {
+                        if (canPlacePiece(piece, r, c)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // --- 6. 핵심 게임 액션 (배치, 줄 제거, 붕괴, 게임오버) ---
+
+        function placePieceOnBoard(pieceIndex, startRow, startCol) {
+            const piece = state.tray[pieceIndex];
+            if (!piece || !canPlacePiece(piece, startRow, startCol)) return false;
+
+            // 보드에 타일 배치
+            for (const [dr, dc] of piece.cells) {
+                const r = startRow + dr;
+                const c = startCol + dc;
+                state.grid[r][c] = {
+                    material: piece.material,
+                    weight: piece.unitWeight,
+                    scaleAnim: 0.2 // 팝인 애니메이션 초기값
+                };
+            }
+
+            // 배치 기본 점수 (칸 수 * 10 + 총 무게 * 5)
+            const placePoints = piece.cells.length * 10 + piece.totalWeight * 5;
+            addScore(placePoints);
+
+            // 효과음 및 미세 진동
+            sound.playPlace(piece.unitWeight);
+            state.screenShake = Math.min(6, piece.totalWeight * 0.6);
+
+            // 트레이에서 해당 블록 제거
+            state.tray[pieceIndex] = null;
+
+            // 꽉 찬 가로/세로 줄 검사 및 제거
+            const clearedLines = checkAndClearLines();
+
+            // 3개 모두 사용했으면 새 블록 리필
+            if (state.tray.every(p => p === null)) {
+                refillTray();
+            }
+
+            // 토크 재계산
+            recalculateBoardBalance();
+
+            // 만약 줄을 지워서 각도가 안전 범위 안으로 돌아왔다면 경고 타이머 리셋
+            if (Math.abs(state.targetAngle) <= MAX_TILT_DEG) {
+                state.dangerTimer = 0;
+            }
+
+            // 더 이상 놓을 곳이 없는지 체크 (단, 시소가 이미 붕괴 중이 아닐 때)
+            if (!state.isCollapsing && Math.abs(state.targetAngle) <= MAX_TILT_DEG) {
+                if (!hasAnyValidMove()) {
+                    setTimeout(() => {
+                        if (!state.isCollapsing && !state.isGameOver && !hasAnyValidMove()) {
+                            triggerGameOver('NO_SPACE');
+                        }
+                    }, 450);
+                }
+            }
+
+            return true;
+        }
+
+        function checkAndClearLines() {
+            const fullRows = [];
+            const fullCols = [];
+
+            // 가로줄 검사
+            for (let r = 0; r < GRID_SIZE; r++) {
+                let full = true;
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    if (!state.grid[r][c]) {
+                        full = false;
+                        break;
+                    }
+                }
+                if (full) fullRows.push(r);
+            }
+
+            // 세로줄 검사
+            for (let c = 0; c < GRID_SIZE; c++) {
+                let full = true;
+                for (let r = 0; r < GRID_SIZE; r++) {
+                    if (!state.grid[r][c]) {
+                        full = false;
+                        break;
+                    }
+                }
+                if (full) fullCols.push(c);
+            }
+
+            const totalLines = fullRows.length + fullCols.length;
+            if (totalLines === 0) {
+                state.combo = 0;
+                return 0;
+            }
+
+            state.combo += 1;
+            let clearedWeightSum = 0;
+            const cellsToClear = new Set();
+
+            for (const r of fullRows) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    cellsToClear.add(`${r},${c}`);
+                }
+            }
+            for (const c of fullCols) {
+                for (let r = 0; r < GRID_SIZE; r++) {
+                    cellsToClear.add(`${r},${c}`);
+                }
+            }
+
+            // 파티클 생성 및 타일 제거
+            cellsToClear.forEach(key => {
+                const [r, c] = key.split(',').map(Number);
+                const tile = state.grid[r][c];
+                if (tile) {
+                    clearedWeightSum += tile.weight;
+                    spawnBlastParticles(r, c, tile.material);
+                    state.grid[r][c] = null;
+                }
+            });
+
+            // 점수 계산 (줄 수 보너스 + 콤보 보너스 + 제거된 무게 보너스)
+            const lineBonus = totalLines * totalLines * 100;
+            const comboBonus = (state.combo - 1) * 50 * totalLines;
+            const weightBonus = clearedWeightSum * 10;
+            const earned = lineBonus + comboBonus + weightBonus;
+
+            addScore(earned);
+            sound.playBlast(totalLines, state.combo);
+            state.screenShake = Math.min(14, 5 + totalLines * 3);
+
+            // 플로팅 텍스트 알림
+            const label = totalLines > 1
+                ? `${totalLines}줄 블라스트! +${earned}`
+                : (state.combo > 1 ? `${state.combo} COMBO! +${earned}` : `BLAST! +${earned}`);
+            spawnFloatingText(layout.pivotX, layout.pivotY - layout.boardSize * 0.15, label, '#38bdf8');
+
+            return totalLines;
+        }
+
+        function addScore(points) {
+            state.score += points;
+            if (state.score > state.bestScore) {
+                state.bestScore = state.score;
+                localStorage.setItem('balance_block_blast_best', String(state.bestScore));
+            }
+            updateScoreUI();
+        }
+
+        function updateScoreUI() {
+            scoreDisplay.textContent = state.score.toLocaleString();
+            bestScoreDisplay.textContent = state.bestScore.toLocaleString();
+        }
+
+        // 시소 붕괴 연출 시작 (모든 블록이 중력과 경사를 따라 쏟아짐)
+        function triggerSeesawCollapse(direction) {
+            if (state.isCollapsing || state.isGameOver) return;
+
+            state.isCollapsing = true;
+            state.collapseDir = direction >= 0 ? 1 : -1;
+            state.draggingIndex = -1;
+            state.hoverGridPos = null;
+            state.previewAngle = null;
+            dangerOverlay.classList.add('hidden');
+
+            sound.playCollapse();
+            state.screenShake = 18;
+
+            // 보드 위의 모든 타일을 물리 객체(fallingTiles)로 변환
+            const halfBoard = layout.boardSize / 2;
+            const rad = (state.currentAngle * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const tile = state.grid[r][c];
+                    if (tile) {
+                        // 보드 로컬 좌표 (피벗 기준)
+                        const localX = -halfBoard + (c + 0.5) * layout.cellSize;
+                        const localY = -layout.boardSize + (r + 0.5) * layout.cellSize;
+
+                        // 월드 좌표 변환
+                        const worldX = layout.pivotX + (localX * cos - localY * sin);
+                        const worldY = layout.pivotY + (localX * sin + localY * cos);
+
+                        state.fallingTiles.push({
+                            x: worldX,
+                            y: worldY,
+                            vx: state.collapseDir * (120 + Math.random() * 180 + Math.abs(localX) * 0.5),
+                            vy: -60 - Math.random() * 120,
+                            angle: state.currentAngle,
+                            vAngle: state.collapseDir * (180 + Math.random() * 240),
+                            material: tile.material,
+                            weight: tile.weight,
+                            size: layout.cellSize * 0.92
+                        });
+
+                        state.grid[r][c] = null;
+                    }
+                }
+            }
+
+            // 1.45초 후 게임 오버 모달 표시
+            setTimeout(() => {
+                triggerGameOver('TILT_COLLAPSE');
+            }, 1450);
+        }
+
+        function triggerGameOver(reason) {
+            if (state.isGameOver) return;
+            state.isGameOver = true;
+            dangerOverlay.classList.add('hidden');
+
+            const titleEl = document.getElementById('gameOverTitle');
+            const reasonEl = document.getElementById('gameOverReason');
+            const iconEl = document.getElementById('gameOverIcon');
+            const finalScoreText = document.getElementById('finalScoreText');
+            const finalBestText = document.getElementById('finalBestText');
+            const newRecordBadge = document.getElementById('newRecordBadge');
+
+            if (reason === 'TILT_COLLAPSE') {
+                iconEl.textContent = '⚖️💥';
+                titleEl.textContent = '시소 균형 붕괴!';
+                reasonEl.textContent = `기울기가 한계(±${MAX_TILT_DEG}°)를 초과해 블록이 모두 쏟아졌습니다.`;
+            } else {
+                iconEl.textContent = '🧩🚫';
+                titleEl.textContent = '배치 공간 부족!';
+                reasonEl.textContent = '남은 블록을 놓을 수 있는 빈 공간이 없습니다.';
+            }
+
+            finalScoreText.textContent = state.score.toLocaleString();
+            finalBestText.textContent = state.bestScore.toLocaleString();
+
+            if (state.score > 0 && state.score >= state.bestScore) {
+                newRecordBadge.classList.remove('hidden');
+            } else {
+                newRecordBadge.classList.add('hidden');
+            }
+
+            gameOverModal.classList.remove('hidden');
+            gameOverModal.classList.add('flex');
+        }
+
+        function resetGame() {
+            state.grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+            state.score = 0;
+            state.combo = 0;
+            state.leftTorque = 0;
+            state.rightTorque = 0;
+            state.netTorque = 0;
+            state.currentAngle = 0;
+            state.angularVelocity = 0;
+            state.targetAngle = 0;
+            state.isDanger = false;
+            state.dangerTimer = 0;
+            state.isCollapsing = false;
+            state.fallingTiles = [];
+            state.isGameOver = false;
+            state.draggingIndex = -1;
+            state.hoverGridPos = null;
+            state.previewAngle = null;
+            state.particles = [];
+            state.floatingTexts = [];
+            state.screenShake = 0;
+
+            dangerOverlay.classList.add('hidden');
+            gameOverModal.classList.add('hidden');
+            gameOverModal.classList.remove('flex');
+
+            refillTray();
+            updateScoreUI();
+            updateGaugeUI();
+        }
+
+        // --- 7. 파티클 & 플로팅 텍스트 이펙트 ---
+        function spawnBlastParticles(r, c, material) {
+            const halfBoard = layout.boardSize / 2;
+            const rad = (state.currentAngle * Math.PI) / 180;
+            const localX = -halfBoard + (c + 0.5) * layout.cellSize;
+            const localY = -layout.boardSize + (r + 0.5) * layout.cellSize;
+
+            const worldX = layout.pivotX + (localX * Math.cos(rad) - localY * Math.sin(rad));
+            const worldY = layout.pivotY + (localX * Math.sin(rad) + localY * Math.cos(rad));
+
+            for (let i = 0; i < 10; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 60 + Math.random() * 200;
+                state.particles.push({
+                    x: worldX,
+                    y: worldY,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 40,
+                    size: 4 + Math.random() * 6,
+                    color: i % 2 === 0 ? material.lightColor : '#ffffff',
+                    alpha: 1,
+                    life: 0.45 + Math.random() * 0.3
+                });
+            }
+        }
+
+        function spawnFloatingText(x, y, text, color = '#ffffff') {
+            state.floatingTexts.push({
+                x,
+                y,
+                text,
+                color,
+                alpha: 1,
+                life: 1.1
+            });
+        }
+
+        // --- 8. 반응형 레이아웃 및 좌표 변환 ---
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            layout.dpr = Math.min(window.devicePixelRatio || 1, 2);
+            layout.width = rect.width;
+            layout.height = rect.height;
+
+            canvas.width = layout.width * layout.dpr;
+            canvas.height = layout.height * layout.dpr;
+            ctx.setTransform(layout.dpr, 0, 0, layout.dpr, 0, 0);
+
+            // 보드 크기와 받침점(Pivot) 위치 계산 (모바일/데스크톱 자동 최적화)
+            const maxBoardByWidth = layout.width * 0.84;
+            const maxBoardByHeight = layout.height * 0.56;
+            layout.boardSize = Math.floor(Math.min(maxBoardByWidth, maxBoardByHeight, 390));
+            layout.cellSize = layout.boardSize / GRID_SIZE;
+
+            layout.pivotX = layout.width / 2;
+            layout.pivotY = layout.boardSize + Math.max(28, layout.height * 0.06);
+
+            // 하단 후보 블록 트레이 영역 계산
+            const remainingHeight = layout.height - (layout.pivotY + 38);
+            layout.trayHeight = Math.max(105, Math.min(155, remainingHeight * 0.88));
+            layout.trayY = layout.pivotY + 36 + (remainingHeight - layout.trayHeight) * 0.45;
+
+            const slotWidth = layout.width / 3;
+            layout.slotCenters = [
+                { x: slotWidth * 0.5, y: layout.trayY + layout.trayHeight * 0.52 },
+                { x: slotWidth * 1.5, y: layout.trayY + layout.trayHeight * 0.52 },
+                { x: slotWidth * 2.5, y: layout.trayY + layout.trayHeight * 0.52 }
+            ];
+        }
+
+        // 화면 좌표(px, py)를 기울어진 보드의 로컬 좌표로 역변환하여 그리드 (row, col) 찾기
+        function screenToBoardGrid(px, py, piece) {
+            const dx = px - layout.pivotX;
+            const dy = py - layout.pivotY;
+
+            // 보드의 현재 각도만큼 역회전
+            const rad = (-state.currentAngle * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+
+            const localX = dx * cos - dy * sin;
+            const localY = dx * sin + dy * cos;
+
+            const halfBoard = layout.boardSize / 2;
+            // 드래그 중인 블록의 중심을 기준으로 좌상단 셀 좌표 계산
+            const pieceCenterOffsetX = (piece.cols * layout.cellSize) / 2;
+            const pieceCenterOffsetY = (piece.rows * layout.cellSize) / 2;
+
+            const topLeftLocalX = localX - pieceCenterOffsetX + halfBoard;
+            const topLeftLocalY = localY - pieceCenterOffsetY + layout.boardSize;
+
+            const col = Math.round(topLeftLocalX / layout.cellSize);
+            const row = Math.round(topLeftLocalY / layout.cellSize);
+
+            // 보드 근처 여유 범위(1칸) 밖이면 null 반환
+            if (row < -1 || row > GRID_SIZE || col < -1 || col > GRID_SIZE) {
+                return null;
+            }
+
+            const valid = canPlacePiece(piece, row, col);
+            return { row, col, valid };
+        }
+
+        // --- 9. 포인터(마우스 & 터치) 드래그 앤 드롭 인터랙션 ---
+        function getPointerPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function handlePointerDown(e) {
+            if (state.isCollapsing || state.isGameOver) return;
+            sound.init();
+
+            const pos = getPointerPos(e);
+
+            // 하단 트레이의 3개 슬롯 중 터치된 블록 확인
+            const slotHitRadius = Math.min(layout.width / 6, layout.trayHeight * 0.55);
+            for (let i = 0; i < 3; i++) {
+                const piece = state.tray[i];
+                if (!piece) continue;
+
+                const center = layout.slotCenters[i];
+                const dist = Math.hypot(pos.x - center.x, pos.y - center.y);
+                if (dist <= slotHitRadius * 1.15) {
+                    state.draggingIndex = i;
+                    state.dragPointerPos = pos;
+                    // 손가락에 가려지지 않도록 블록을 포인터 위쪽으로 살짝 띄움
+                    const liftOffset = e.touches ? layout.cellSize * 2.1 : layout.cellSize * 1.1;
+                    state.dragOffset = { x: 0, y: -liftOffset };
+                    sound.playPickup();
+                    updateDragHover();
+                    break;
+                }
+            }
+        }
+
+        function handlePointerMove(e) {
+            if (state.draggingIndex === -1) return;
+            e.preventDefault();
+            state.dragPointerPos = getPointerPos(e);
+            updateDragHover();
+        }
+
+        function updateDragHover() {
+            const piece = state.tray[state.draggingIndex];
+            if (!piece) return;
+
+            const activeX = state.dragPointerPos.x + state.dragOffset.x;
+            const activeY = state.dragPointerPos.y + state.dragOffset.y;
+
+            const gridPos = screenToBoardGrid(activeX, activeY, piece);
+            state.hoverGridPos = gridPos;
+
+            // 유효한 위치라면 해당 블록을 놓았을 때의 예상 토크/각도를 미리 계산!
+            if (gridPos && gridPos.valid) {
+                const tempGrid = state.grid.map(row => [...row]);
+                for (const [dr, dc] of piece.cells) {
+                    tempGrid[gridPos.row + dr][gridPos.col + dc] = {
+                        weight: piece.unitWeight
+                    };
+                }
+                const sim = calculateTorqueForGrid(tempGrid);
+                state.previewAngle = sim.targetAngle;
+            } else {
+                state.previewAngle = null;
+            }
+        }
+
+        function handlePointerUp() {
+            if (state.draggingIndex === -1) return;
+
+            const pieceIdx = state.draggingIndex;
+            const hover = state.hoverGridPos;
+
+            state.draggingIndex = -1;
+            state.hoverGridPos = null;
+            state.previewAngle = null;
+
+            if (hover && hover.valid) {
+                placePieceOnBoard(pieceIdx, hover.row, hover.col);
+            }
+        }
+
+        canvas.addEventListener('mousedown', handlePointerDown);
+        window.addEventListener('mousemove', handlePointerMove, { passive: false });
+        window.addEventListener('mouseup', handlePointerUp);
+
+        canvas.addEventListener('touchstart', handlePointerDown, { passive: false });
+        window.addEventListener('touchmove', handlePointerMove, { passive: false });
+        window.addEventListener('touchend', handlePointerUp);
+
+        // --- 10. 물리 시뮬레이션 & UI 업데이트 루프 ---
+        function updatePhysics(dt) {
+            // 화면 흔들림 감쇠
+            if (state.screenShake > 0) {
+                state.screenShake = Math.max(0, state.screenShake - dt * 35);
+            }
+
+            // 파티클 업데이트
+            for (let i = state.particles.length - 1; i >= 0; i--) {
+                const p = state.particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.vy += 420 * dt; // 중력
+                p.life -= dt;
+                p.alpha = Math.max(0, p.life / 0.6);
+                if (p.life <= 0) state.particles.splice(i, 1);
+            }
+
+            // 플로팅 텍스트 업데이트
+            for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+                const ft = state.floatingTexts[i];
+                ft.y -= 42 * dt;
+                ft.life -= dt;
+                ft.alpha = Math.min(1, ft.life * 1.5);
+                if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+            }
+
+            // 타일 팝인 스케일 애니메이션
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const tile = state.grid[r][c];
+                    if (tile && tile.scaleAnim < 1) {
+                        tile.scaleAnim = Math.min(1, tile.scaleAnim + dt * 7);
+                    }
+                }
+            }
+
+            // 붕괴 연출 중일 때의 물리 처리
+            if (state.isCollapsing) {
+                // 시소 판 자체가 75도까지 확 기울어짐
+                const collapseTarget = state.collapseDir * 78;
+                state.currentAngle += (collapseTarget - state.currentAngle) * Math.min(1, dt * 6);
+
+                // 쏟아지는 타일들 중력 낙하
+                for (const ft of state.fallingTiles) {
+                    ft.x += ft.vx * dt;
+                    ft.y += ft.vy * dt;
+                    ft.vy += 980 * dt;
+                    ft.angle += ft.vAngle * dt;
+                }
+                return;
+            }
+
+            if (state.isGameOver) return;
+
+            // 스프링-댐퍼 시소 각도 물리 시뮬레이션 (묵직하고 자연스러운 흔들림)
+            const stiffness = 36.0;
+            const damping = 7.2;
+            const force = (state.targetAngle - state.currentAngle) * stiffness;
+            state.angularVelocity = (state.angularVelocity + force * dt) * Math.exp(-damping * dt);
+            state.currentAngle += state.angularVelocity * dt;
+
+            // 한계 각도(±25°) 초과 체크 및 카운트다운
+            const absCurrent = Math.abs(state.currentAngle);
+            const absTarget = Math.abs(state.targetAngle);
+
+            if (absTarget > MAX_TILT_DEG || absCurrent > MAX_TILT_DEG) {
+                state.isDanger = true;
+                state.dangerTimer += dt;
+                dangerOverlay.classList.remove('hidden');
+                sound.playWarning();
+
+                // 2.0초 초과 시 시소 붕괴!
+                if (state.dangerTimer >= COLLAPSE_GRACE_TIME) {
+                    triggerSeesawCollapse(state.targetAngle || state.currentAngle);
+                }
+            } else {
+                state.isDanger = false;
+                state.dangerTimer = Math.max(0, state.dangerTimer - dt * 1.5);
+                dangerOverlay.classList.add('hidden');
+            }
+
+            updateGaugeUI();
+        }
+
+        function updateGaugeUI() {
+            leftTorqueVal.textContent = state.leftTorque.toFixed(1);
+            rightTorqueVal.textContent = state.rightTorque.toFixed(1);
+
+            const displayDeg = state.currentAngle;
+            const sign = displayDeg > 0.05 ? '+' : '';
+            angleBadge.textContent = `${sign}${displayDeg.toFixed(1)}°`;
+
+            // 각도 배지 및 게이지 색상 상태 변경
+            const absDeg = Math.abs(displayDeg);
+            if (state.isDanger) {
+                const remain = Math.max(0, COLLAPSE_GRACE_TIME - state.dangerTimer).toFixed(1);
+                angleBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-500 text-white animate-pulse';
+                statusHintText.innerHTML = `<span class="text-rose-400 font-black">⚠️ 붕괴 임박! ${remain}초</span>`;
+                currentTiltBar.className = 'absolute top-0.5 bottom-0.5 bg-rose-500 rounded-full';
+            } else if (absDeg > MAX_TILT_DEG * 0.65) {
+                angleBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-500/25 text-amber-300 border border-amber-500/50';
+                statusHintText.textContent = '주의! 균형을 맞추세요';
+                currentTiltBar.className = 'absolute top-0.5 bottom-0.5 bg-amber-400 rounded-full';
+            } else {
+                angleBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                statusHintText.textContent = `한계 각도: ±${MAX_TILT_DEG}°`;
+                currentTiltBar.className = 'absolute top-0.5 bottom-0.5 bg-emerald-400 rounded-full';
+            }
+
+            // 게이지 바 위치 계산 (-30도 ~ +30도 스케일을 0% ~ 100%로 매핑)
+            const maxScaleDeg = 30.0;
+            const clampedDeg = Math.max(-maxScaleDeg, Math.min(maxScaleDeg, displayDeg));
+            const percentOffset = (clampedDeg / maxScaleDeg) * 50; // -50 ~ +50
+
+            if (percentOffset >= 0) {
+                currentTiltBar.style.left = '50%';
+                currentTiltBar.style.width = `${percentOffset}%`;
+            } else {
+                currentTiltBar.style.left = `${50 + percentOffset}%`;
+                currentTiltBar.style.width = `${Math.abs(percentOffset)}%`;
+            }
+            tiltNeedle.style.left = `${50 + percentOffset}%`;
+
+            // 드래그 중 예상 기울기 미리보기 바 표시
+            if (state.previewAngle !== null) {
+                const clampedPrev = Math.max(-maxScaleDeg, Math.min(maxScaleDeg, state.previewAngle));
+                const prevOffset = (clampedPrev / maxScaleDeg) * 50;
+                previewTiltBar.classList.remove('hidden');
+                if (prevOffset >= 0) {
+                    previewTiltBar.style.left = '50%';
+                    previewTiltBar.style.width = `${prevOffset}%`;
+                } else {
+                    previewTiltBar.style.left = `${50 + prevOffset}%`;
+                    previewTiltBar.style.width = `${Math.abs(prevOffset)}%`;
+                }
+            } else {
+                previewTiltBar.classList.add('hidden');
+            }
+        }
+
+        // --- 11. 캔버스 렌더링 ---
+        function drawRoundedRect(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r);
+            ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+        }
+
+        // 개별 블록 타일(재질 질감 및 무게 숫자 포함) 그리기
+        function drawTile(ctx, x, y, size, material, alpha = 1, showWeight = true) {
+            const pad = Math.max(1.5, size * 0.05);
+            const tx = x + pad;
+            const ty = y + pad;
+            const ts = size - pad * 2;
+            const radius = Math.max(4, size * 0.16);
+
+            ctx.save();
+            ctx.globalAlpha = alpha;
+
+            // 메인 블록 그라데이션
+            const grad = ctx.createLinearGradient(tx, ty, tx, ty + ts);
+            grad.addColorStop(0, material.lightColor);
+            grad.addColorStop(0.35, material.baseColor);
+            grad.addColorStop(1, material.darkColor);
+
+            drawRoundedRect(ctx, tx, ty, ts, ts, radius);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // 상단 하이라이트 베벨
+            ctx.strokeStyle = material.borderColor;
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+
+            // 재질별 디테일 패턴
+            if (material.id === 'WOOD') {
+                // 나무 결 무늬
+                ctx.strokeStyle = 'rgba(120, 53, 15, 0.25)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(tx + 4, ty + ts * 0.3);
+                ctx.lineTo(tx + ts - 4, ty + ts * 0.3);
+                ctx.moveTo(tx + 4, ty + ts * 0.72);
+                ctx.lineTo(tx + ts - 4, ty + ts * 0.72);
+                ctx.stroke();
+            } else if (material.id === 'HEAVY') {
+                // 중금속 리벳(볼트) 장식
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                const rOff = ts * 0.18;
+                const rDot = Math.max(1.2, ts * 0.05);
+                [[tx + rOff, ty + rOff], [tx + ts - rOff, ty + rOff], [tx + rOff, ty + ts - rOff], [tx + ts - rOff, ty + ts - rOff]].forEach(([rx, ry]) => {
+                    ctx.beginPath();
+                    ctx.arc(rx, ry, rDot, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            // 칸 무게 숫자 표시
+            if (showWeight && ts >= 18) {
+                ctx.fillStyle = material.textColor;
+                ctx.font = `900 ${Math.floor(ts * 0.42)}px 'Outfit', sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowColor = 'rgba(0,0,0,0.45)';
+                ctx.shadowBlur = 3;
+                ctx.fillText(`${material.weight}`, tx + ts / 2, ty + ts / 2 + 1);
+            }
+
+            ctx.restore();
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, layout.width, layout.height);
+
+            ctx.save();
+            // 화면 진동 적용
+            if (state.screenShake > 0.1) {
+                const sx = (Math.random() - 0.5) * state.screenShake;
+                const sy = (Math.random() - 0.5) * state.screenShake;
+                ctx.translate(sx, sy);
+            }
+
+            // 1. 수평 기준선 (가이드라인)
+            ctx.save();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(layout.pivotX - layout.boardSize * 0.58, layout.pivotY);
+            ctx.lineTo(layout.pivotX + layout.boardSize * 0.58, layout.pivotY);
+            ctx.stroke();
+            ctx.restore();
+
+            // 2. 중앙 받침점(Pivot 삼각형 받침대) 그리기
+            drawPivotBase();
+
+            // 3. 회전하는 8x8 시소 보드 그리기
+            drawSeesawBoard();
+
+            // 4. 시소 붕괴 시 쏟아지는 타일 렌더링
+            for (const ft of state.fallingTiles) {
+                ctx.save();
+                ctx.translate(ft.x, ft.y);
+                ctx.rotate((ft.angle * Math.PI) / 180);
+                drawTile(ctx, -ft.size / 2, -ft.size / 2, ft.size, ft.material, 1, true);
+                ctx.restore();
+            }
+
+            // 5. 하단 3개 후보 블록 트레이 영역 그리기
+            drawBlockTray();
+
+            // 6. 드래그 중인 블록 (손가락/마우스 따라다님)
+            if (state.draggingIndex !== -1 && state.tray[state.draggingIndex]) {
+                drawDraggedPiece();
+            }
+
+            // 7. 블라스트 파티클 및 플로팅 점수 텍스트
+            drawEffects();
+
+            ctx.restore();
+        }
+
+        function drawPivotBase() {
+            const px = layout.pivotX;
+            const py = layout.pivotY + 4;
+            const baseW = 46;
+            const baseH = 26;
+
+            ctx.save();
+            // 받침대 그림자
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+            ctx.beginPath();
+            ctx.ellipse(px, py + baseH + 2, baseW * 0.75, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 삼각형 금속 받침대
+            const grad = ctx.createLinearGradient(px, py, px, py + baseH);
+            grad.addColorStop(0, '#94a3b8');
+            grad.addColorStop(1, '#334155');
+
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - baseW / 2, py + baseH);
+            ctx.lineTo(px + baseW / 2, py + baseH);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // 피벗 중심 회전축 핀
+            ctx.beginPath();
+            ctx.arc(px, py + 2, 6, 0, Math.PI * 2);
+            ctx.fillStyle = state.isDanger ? '#f43f5e' : '#38bdf8';
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawSeesawBoard() {
+            const halfBoard = layout.boardSize / 2;
+            const rad = (state.currentAngle * Math.PI) / 180;
+
+            ctx.save();
+            ctx.translate(layout.pivotX, layout.pivotY);
+            ctx.rotate(rad);
+
+            // 시소 하단 받침 빔 (강철 플레이트)
+            const beamOverhang = 12;
+            const beamHeight = 10;
+            drawRoundedRect(ctx, -halfBoard - beamOverhang, -2, layout.boardSize + beamOverhang * 2, beamHeight, 5);
+            ctx.fillStyle = state.isDanger ? '#e11d48' : '#475569';
+            ctx.fill();
+            ctx.strokeStyle = state.isDanger ? '#fda4af' : '#94a3b8';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // 8x8 보드 외곽 프레임
+            const boardX = -halfBoard;
+            const boardY = -layout.boardSize - 2;
+            drawRoundedRect(ctx, boardX - 4, boardY - 4, layout.boardSize + 8, layout.boardSize + 8, 12);
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+            ctx.fill();
+            ctx.strokeStyle = state.isDanger ? 'rgba(244, 63, 94, 0.85)' : 'rgba(148, 163, 184, 0.35)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 8x8 격자 칸 배경 그리기
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const cx = boardX + c * layout.cellSize;
+                    const cy = boardY + r * layout.cellSize;
+                    const pad = 2;
+
+                    drawRoundedRect(ctx, cx + pad, cy + pad, layout.cellSize - pad * 2, layout.cellSize - pad * 2, 5);
+                    // 좌측(열 0~3)과 우측(열 4~7) 미세한 색조 차이로 중심축 직관성 부여
+                    ctx.fillStyle = c < 4 ? 'rgba(30, 41, 59, 0.75)' : 'rgba(30, 41, 59, 0.92)';
+                    ctx.fill();
+                }
+            }
+
+            // 중앙 균형 축선 (열 3과 4 사이 세로 점선)
+            ctx.save();
+            ctx.strokeStyle = state.isDanger ? 'rgba(251, 113, 133, 0.85)' : 'rgba(56, 189, 248, 0.55)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, boardY);
+            ctx.lineTo(0, boardY + layout.boardSize);
+            ctx.stroke();
+            ctx.restore();
+
+            // 드래그 호버 시 배치 가능 위치 하이라이트 미리보기
+            if (state.draggingIndex !== -1 && state.hoverGridPos && state.tray[state.draggingIndex]) {
+                const piece = state.tray[state.draggingIndex];
+                const { row, col, valid } = state.hoverGridPos;
+
+                for (const [dr, dc] of piece.cells) {
+                    const r = row + dr;
+                    const c = col + dc;
+                    if (r >= 0 && r < GRID_SIZE && c >= 0 && c < GRID_SIZE) {
+                        const cx = boardX + c * layout.cellSize;
+                        const cy = boardY + r * layout.cellSize;
+                        if (valid) {
+                            drawTile(ctx, cx, cy, layout.cellSize, piece.material, 0.45, true);
+                        } else {
+                            drawRoundedRect(ctx, cx + 2, cy + 2, layout.cellSize - 4, layout.cellSize - 4, 5);
+                            ctx.fillStyle = 'rgba(244, 63, 94, 0.35)';
+                            ctx.fill();
+                        }
+                    }
+                }
+            }
+
+            // 보드에 배치된 블록 타일 렌더링
+            for (let r = 0; r < GRID_SIZE; r++) {
+                for (let c = 0; c < GRID_SIZE; c++) {
+                    const tile = state.grid[r][c];
+                    if (tile) {
+                        const cx = boardX + c * layout.cellSize;
+                        const cy = boardY + r * layout.cellSize;
+                        const scale = tile.scaleAnim || 1;
+
+                        ctx.save();
+                        ctx.translate(cx + layout.cellSize / 2, cy + layout.cellSize / 2);
+                        ctx.scale(scale, scale);
+                        drawTile(ctx, -layout.cellSize / 2, -layout.cellSize / 2, layout.cellSize, tile.material, 1, true);
+                        ctx.restore();
+                    }
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function drawBlockTray() {
+            const slotW = (layout.width - 24) / 3;
+            const startX = 12;
+
+            for (let i = 0; i < 3; i++) {
+                const sx = startX + i * slotW + 4;
+                const sy = layout.trayY;
+                const sw = slotW - 8;
+                const sh = layout.trayHeight;
+
+                // 슬롯 카드 배경
+                drawRoundedRect(ctx, sx, sy, sw, sh, 16);
+                ctx.fillStyle = 'rgba(30, 41, 59, 0.55)';
+                ctx.fill();
+                ctx.strokeStyle = 'rgba(148, 163, 184, 0.15)';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                const piece = state.tray[i];
+                if (!piece || state.draggingIndex === i) continue;
+
+                // 슬롯 내부에 맞게 축소된 블록 크기 계산
+                const maxDim = Math.max(piece.rows, piece.cols, 3);
+                const miniCell = Math.min(layout.cellSize * 0.62, (sw * 0.72) / maxDim, (sh * 0.58) / maxDim);
+
+                const pieceW = piece.cols * miniCell;
+                const pieceH = piece.rows * miniCell;
+                const center = layout.slotCenters[i];
+                const originX = center.x - pieceW / 2;
+                const originY = center.y - pieceH / 2 - 8;
+
+                for (const [dr, dc] of piece.cells) {
+                    drawTile(ctx, originX + dc * miniCell, originY + dr * miniCell, miniCell, piece.material, 1, false);
+                }
+
+                // 하단에 재질 & 총 무게 배지 표시
+                ctx.fillStyle = piece.material.lightColor;
+                ctx.font = `800 11px 'Noto Sans KR', sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(
+                    `${piece.material.name} · 총 ${piece.totalWeight}kg`,
+                    center.x,
+                    sy + sh - 14
+                );
+            }
+        }
+
+        function drawDraggedPiece() {
+            const piece = state.tray[state.draggingIndex];
+            if (!piece) return;
+
+            const activeX = state.dragPointerPos.x + state.dragOffset.x;
+            const activeY = state.dragPointerPos.y + state.dragOffset.y;
+
+            const cell = layout.cellSize;
+            const pieceW = piece.cols * cell;
+            const pieceH = piece.rows * cell;
+
+            ctx.save();
+            // 보드 기울기에 맞춰 살짝 회전시켜 직관적인 배치감 제공
+            ctx.translate(activeX, activeY);
+            ctx.rotate((state.currentAngle * Math.PI) / 180);
+
+            const originX = -pieceW / 2;
+            const originY = -pieceH / 2;
+
+            // 드래그 그림자
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+            ctx.shadowBlur = 16;
+            ctx.shadowOffsetY = 10;
+
+            for (const [dr, dc] of piece.cells) {
+                drawTile(ctx, originX + dc * cell, originY + dr * cell, cell, piece.material, 0.95, true);
+            }
+            ctx.restore();
+        }
+
+        function drawEffects() {
+            // 파티클
+            for (const p of state.particles) {
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                drawRoundedRect(ctx, p.x - p.size / 2, p.y - p.size / 2, p.size, p.size, 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 플로팅 점수 텍스트
+            for (const ft of state.floatingTexts) {
+                ctx.save();
+                ctx.globalAlpha = ft.alpha;
+                ctx.font = `900 20px 'Outfit', 'Noto Sans KR', sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#0f172a';
+                ctx.fillText(ft.text, ft.x + 1.5, ft.y + 1.5);
+                ctx.fillStyle = ft.color;
+                ctx.fillText(ft.text, ft.x, ft.y);
+                ctx.restore();
+            }
+        }
+
+        // --- 12. 메인 애니메이션 루프 ---
+        let lastFrameTime = 0;
+        function gameLoop(timestamp) {
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            const dt = Math.min(0.05, (timestamp - lastFrameTime) / 1000);
+            lastFrameTime = timestamp;
+
+            updatePhysics(dt);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // --- 13. UI 버튼 이벤트 바인딩 ---
+        document.getElementById('soundBtn').addEventListener('click', () => {
+            const isMuted = sound.toggleMute();
+            document.getElementById('soundOnIcon').classList.toggle('hidden', isMuted);
+            document.getElementById('soundOffIcon').classList.toggle('hidden', !isMuted);
+        });
+
+        document.getElementById('quickRestartBtn').addEventListener('click', () => {
+            resetGame();
+        });
+
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            resetGame();
+        });
+
+        document.getElementById('helpBtn').addEventListener('click', () => {
+            helpModal.classList.remove('hidden');
+            helpModal.classList.add('flex');
+        });
+
+        const closeHelp = () => {
+            helpModal.classList.add('hidden');
+            helpModal.classList.remove('flex');
+        };
+        document.getElementById('closeHelpBtn').addEventListener('click', closeHelp);
+        document.getElementById('startFromHelpBtn').addEventListener('click', closeHelp);
+
+        // 창 크기 변경 대응
+        window.addEventListener('resize', resizeCanvas);
+
+        // --- 14. 게임 초기화 및 시작 ---
+        window.onload = function () {
+            resizeCanvas();
+            resetGame();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
